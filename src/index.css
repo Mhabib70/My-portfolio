@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Vazirmatn', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-latin: 'Plus Jakarta Sans', 'Vazirmatn', sans-serif;
+    --accent-magenta: #b80066;
+    --accent-magenta-hover: #9f0058;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f4f5fb;
+    color: #131126;
+  }
+
+  html.dark body {
+    background-color: #090816;
+    color: #f4f4fb;
+  }
+}
+
+.font-latin {
+  font-family: var(--font-latin);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Atmospheric mesh backdrops matching UI screenshots in Light & Deep Indigo-Violet Dark Mode */
+.studio-canvas {
+  background-color: #f4f6fc;
+  background-image:
+    radial-gradient(at 88% 4%, rgba(216, 198, 255, 0.55) 0px, transparent 48%),
+    radial-gradient(at 15% 6%, rgba(190, 224, 255, 0.65) 0px, transparent 48%),
+    radial-gradient(at 50% 24%, rgba(235, 228, 255, 0.45) 0px, transparent 58%);
+}
+
+html.dark .studio-canvas {
+  background-color: #090816;
+  background-image:
+    radial-gradient(at 88% 4%, rgba(92, 45, 165, 0.32) 0px, transparent 50%),
+    radial-gradient(at 14% 8%, rgba(30, 64, 150, 0.28) 0px, transparent 50%),
+    radial-gradient(at 50% 35%, rgba(46, 26, 98, 0.22) 0px, transparent 62%);
+}
+
+/* Soft ambient shadow matching card elevation */
+.card-elevated {
+  box-shadow: 0 12px 32px -12px rgba(24, 20, 62, 0.08), 0 2px 8px -2px rgba(24, 20, 62, 0.04);
+}
+
+html.dark .card-elevated {
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.55);
+}
+
+/* Hide scrollbars cleanly where horizontal carousels are used */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
