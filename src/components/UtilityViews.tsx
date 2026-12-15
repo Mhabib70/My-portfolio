@@ -6,11 +6,12 @@ import {
   CheckCircle2,
   Clock,
   FolderKanban,
+  GitBranch,
   History,
   LayoutGrid,
   Search,
 } from 'lucide-react';
-import {
+import type {
   NewProjectDraft,
   NotificationItem,
   PortfolioAppState,
@@ -18,6 +19,7 @@ import {
   ThemeMode,
 } from '../types/portfolio';
 import {
+  formatToman,
   searchWorkspace,
   toPersianDigits,
   validateNewProjectDraft,
@@ -232,13 +234,21 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({
   );
 };
 
-/* 3. Create Project 3-Step Wizard View (11_5eb3d48e.png) */
+/* 3. Create Project 3-Step Wizard View (11_5eb3d48e.png) + Tariff Preset & GitHub Link */
+export interface WizardPreset {
+  title?: string;
+  category?: string;
+  description?: string;
+  estimatedBudgetToman?: number;
+  initialStages?: string[];
+}
+
 interface CreateProjectWizardViewProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onBack: () => void;
   onCreateProject: (draft: NewProjectDraft) => void;
-  initialPreset?: { title?: string; category?: string };
+  initialPreset?: WizardPreset;
 }
 
 const ACCENT_CHOICES: { id: ProjectAccentTheme; label: string; dot: string }[] = [
@@ -260,9 +270,15 @@ export const CreateProjectWizardView: React.FC<CreateProjectWizardViewProps> = (
   const [clientName, setClientName] = useState('');
   const [category, setCategory] = useState(initialPreset?.category ?? 'طراحی وب‌سایت و اپ');
   const [deadlineLabel, setDeadlineLabel] = useState('۲۵ دی ۱۴۰۵');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(initialPreset?.description ?? '');
+  const [githubRepo, setGithubRepo] = useState('');
+  const [estimatedBudget, setEstimatedBudget] = useState(
+    initialPreset?.estimatedBudgetToman ?? 28_000_000
+  );
   const [accent, setAccent] = useState<ProjectAccentTheme>('magenta');
-  const [stagesText, setStagesText] = useState('وایرفریم, رابط کاربری, پروتوتایپ, تحویل');
+  const [stagesText, setStagesText] = useState(
+    initialPreset?.initialStages?.join(', ') || 'وایرفریم, رابط کاربری, پروتوتایپ, تحویل'
+  );
   const [error, setError] = useState<string | null>(null);
 
   const buildDraft = (): NewProjectDraft => ({
@@ -271,6 +287,8 @@ export const CreateProjectWizardView: React.FC<CreateProjectWizardViewProps> = (
     category,
     deadlineLabel,
     description,
+    githubRepo: githubRepo.trim() || undefined,
+    estimatedBudgetToman: estimatedBudget,
     accent,
     initialStages: stagesText
       .split(',')
@@ -330,7 +348,7 @@ export const CreateProjectWizardView: React.FC<CreateProjectWizardViewProps> = (
       {/* Progress Bar */}
       <div className="w-full h-2 rounded-full bg-white/80 dark:bg-[#191732] overflow-hidden">
         <div
-          className="h-full rounded-full bg-gradient-to-l from-[#b80066] to-violet-400 transition-all duration-300"
+          className="h-full rounded-full bg-gradient-to-l from-[#b80066] to-violet-400 transition-transform duration-300"
           style={{ width: `${progressPercent}%` }}
         />
       </div>
@@ -345,6 +363,12 @@ export const CreateProjectWizardView: React.FC<CreateProjectWizardViewProps> = (
             <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
               اطلاعات پایه‌ی پروژه
             </h2>
+
+            {initialPreset?.estimatedBudgetToman && (
+              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 p-3 text-xs font-bold text-emerald-800 dark:text-emerald-200 tabular-nums">
+                مبلغ برآورد تعرفه صنفی انتخاب‌شده: {formatToman(initialPreset.estimatedBudgetToman)}
+              </div>
+            )}
 
             <div className="space-y-2">
               <label
@@ -442,6 +466,44 @@ export const CreateProjectWizardView: React.FC<CreateProjectWizardViewProps> = (
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label
+                  htmlFor="wizard-budget"
+                  className="block text-xs font-extrabold text-slate-700 dark:text-slate-200"
+                >
+                  بودجه برآوردی (تومان)
+                </label>
+                <input
+                  id="wizard-budget"
+                  type="number"
+                  dir="ltr"
+                  value={estimatedBudget}
+                  onChange={(e) => setEstimatedBudget(Number(e.target.value) || 0)}
+                  className="w-full h-11 px-4 rounded-2xl bg-slate-50 dark:bg-[#100e22] border border-slate-200 dark:border-violet-400/25 text-sm font-latin"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label
+                  htmlFor="wizard-github"
+                  className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 dark:text-slate-200"
+                >
+                  <GitBranch className="w-3.5 h-3.5 text-[#b80066] dark:text-fuchsia-400" />
+                  <span>مخزن گیت‌هاب (اختیاری)</span>
+                </label>
+                <input
+                  id="wizard-github"
+                  type="text"
+                  dir="ltr"
+                  value={githubRepo}
+                  onChange={(e) => setGithubRepo(e.target.value)}
+                  placeholder="owner/repo"
+                  className="w-full h-11 px-4 rounded-2xl bg-slate-50 dark:bg-[#100e22] border border-slate-200 dark:border-violet-400/25 text-sm font-latin"
+                />
+              </div>
+            </div>
+
             <div className="space-y-2">
               <label
                 htmlFor="wizard-desc"
@@ -530,7 +592,14 @@ export const CreateProjectWizardView: React.FC<CreateProjectWizardViewProps> = (
               </div>
               <div className="text-slate-600 dark:text-slate-300">عنوان: {title}</div>
               <div className="text-slate-600 dark:text-slate-300">کارفرما: {clientName}</div>
-              <div className="text-slate-600 dark:text-slate-300">ددلاین: {deadlineLabel}</div>
+              <div className="text-slate-600 dark:text-slate-300 tabular-nums">
+                مبلغ برآورد: {formatToman(estimatedBudget)} • ددلاین: {deadlineLabel}
+              </div>
+              {githubRepo.trim() && (
+                <div className="text-slate-600 dark:text-slate-300 font-latin">
+                  GitHub: {githubRepo.trim()}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-3">

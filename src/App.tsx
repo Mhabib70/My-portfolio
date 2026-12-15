@@ -4,28 +4,43 @@
  */
 
 import { useEffect, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { ASSETS, INITIAL_APP_STATE } from './data/seedData';
-import {
+import type {
   AppSettings,
   CaseStudy,
+  GitHubSyncSnapshot,
   NewProjectDraft,
   NotificationItem,
   PortfolioAppState,
   ProjectFilter,
   ScreenId,
+  TariffCategoryId,
+  TariffQuoteResult,
   TaskColumnId,
   TaskPriority,
 } from './types/portfolio';
 import {
   advanceProjectStage,
   appendChatMessage,
+  applyGithubSyncToProject,
   createNewProject,
   getUnreadCounts,
   markAllNotificationsRead,
   moveTaskColumn,
+  toggleBillingMilestoneStatus,
   toggleTaskSubtask,
+  toPersianDigits,
 } from './utils/portfolioLogic';
-import { AppShell } from './components/CommonUI';
+import {
+  fetchPublicStudioConfig,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+  subscribeUserProjects,
+  syncStudioStateToCloud,
+} from './firebase';
+import { AppErrorBoundary, AppShell } from './components/CommonUI';
 import { DashboardView } from './components/DashboardView';
 import { TaskBoardView } from './components/TaskBoardView';
 import { CalendarView } from './components/CalendarView';
@@ -45,9 +60,11 @@ import {
   CreateProjectWizardView,
   GlobalSearchView,
   NotificationsView,
+  type WizardPreset,
 } from './components/UtilityViews';
+import { TariffCalculatorView } from './components/TariffCalculatorView';
 
-const STORAGE_KEY = 'arvin_portfolio_state_v1';
+const STORAGE_KEY = 'arvin_portfolio_state_v2';
 const THEME_STORAGE_KEY = 'arvin_portfolio_theme';
 
 const PRIMARY_DOCK_SCREENS: ScreenId[] = [
@@ -67,6 +84,8 @@ function loadInitialState(): PortfolioAppState {
       return {
         ...INITIAL_APP_STATE,
         ...parsed,
+        tariffConfig: parsed.tariffConfig ?? INITIAL_APP_STATE.tariffConfig,
+        mediaShowcase: parsed.mediaShowcase ?? INITIAL_APP_STATE.mediaShowcase,
         theme: savedTheme === 'dark' ? 'dark' : parsed.theme ?? INITIAL_APP_STATE.theme,
       };
     }
@@ -79,14 +98,16 @@ function loadInitialState(): PortfolioAppState {
   return INITIAL_APP_STATE;
 }
 
-export default function App() {
+function StudioWorkspace() {
   const [state, setState] = useState<PortfolioAppState>(loadInitialState);
   const [screen, setScreen] = useState<ScreenId>('dashboard');
   const [history, setHistory] = useState<ScreenId[]>([]);
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>('همه');
-  const [wizardPreset, setWizardPreset] = useState<
-    { title?: string; category?: string } | undefined
-  >(undefined);
+  const [wizardPreset, setWizardPreset] = useState<WizardPreset | undefined>(undefined);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [cloudSyncMessage, setCloudSyncMessage] = useState<string | null>(null);
 
   // Persist app state and synchronize dark mode class on <html>
   useEffect(() => {
@@ -98,6 +119,57 @@ export default function App() {
     }
     document.documentElement.classList.toggle('dark', state.theme === 'dark');
   }, [state]);
+
+  // Subscribe to Firebase Auth & public studio config
+  useEffect(() => {
+    const unsub = subscribeAuth((user) => {
+      setCloudUser(user);
+      setAuthReady(true);
+    });
+
+    fetchPublicStudioConfig()
+      .then((remoteConfig) => {
+        if (!remoteConfig) return;
+        setState((prev) => ({
+          ...prev,
+          tariffConfig: remoteConfig.tariffConfig ?? prev.tariffConfig,
+          profile: remoteConfig.profile ?? prev.profile,
+          caseStudies:
+            remoteConfig.caseStudies && remoteConfig.caseStudies.length > 0
+              ? remoteConfig.caseStudies
+              : prev.caseStudies,
+          mediaShowcase:
+            remoteConfig.mediaShowcase && remoteConfig.mediaShowcase.length > 0
+              ? remoteConfig.mediaShowcase
+              : prev.mediaShowcase,
+        }));
+      })
+      .catch(() => {
+        // Offline or public config not published yet; keep local seed data silently
+      });
+
+    return unsub;
+  }, []);
+
+  // Subscribe to authenticated user's cloud projects once authReady is true
+  const cloudUid = cloudUser?.uid;
+  useEffect(() => {
+    if (!authReady || !cloudUid) return;
+    const unsub = subscribeUserProjects(cloudUid, (cloudProjects) => {
+      if (cloudProjects.length === 0) return;
+      setState((prev) => {
+        const mergedMap = new Map(prev.projects.map((p) => [p.id, p]));
+        for (const cp of cloudProjects) {
+          mergedMap.set(cp.id, cp);
+        }
+        return {
+          ...prev,
+          projects: Array.from(mergedMap.values()),
+        };
+      });
+    });
+    return unsub;
+  }, [authReady, cloudUid]);
 
   const navigate = (nextScreen: ScreenId) => {
     if (nextScreen === screen) return;
@@ -185,6 +257,24 @@ export default function App() {
     }));
   };
 
+  const handleApplyGithubSync = (projectId: string, snapshot: GitHubSyncSnapshot) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId ? applyGithubSyncToProject(p, snapshot) : p
+      ),
+    }));
+  };
+
+  const handleToggleBillingMilestone = (projectId: string, milestoneId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === projectId ? toggleBillingMilestoneStatus(p, milestoneId, 'امروز') : p
+      ),
+    }));
+  };
+
   const handleSelectThread = (threadId: string) => {
     setState((prev) => ({
       ...prev,
@@ -240,10 +330,72 @@ export default function App() {
     }));
   };
 
+  const handleUpdateTariffBasePrice = (categoryId: TariffCategoryId, nextBaseToman: number) => {
+    setState((prev) => ({
+      ...prev,
+      tariffConfig: {
+        ...prev.tariffConfig,
+        categories: prev.tariffConfig.categories.map((cat) =>
+          cat.id === categoryId ? { ...cat, basePriceToman: nextBaseToman } : cat
+        ),
+      },
+    }));
+  };
+
+  const handleSignInGoogle = async () => {
+    setCloudSyncBusy(true);
+    setCloudSyncMessage(null);
+    try {
+      const user = await signInWithGoogle();
+      setCloudSyncMessage(`خوش آمدید ${user.displayName || user.email}! همگام‌سازی ابری فعال شد.`);
+    } catch {
+      setCloudSyncMessage('ورود با گوگل لغو شد یا پنجره مسدود شده است.');
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleSignOutGoogle = async () => {
+    await signOutUser();
+    setCloudSyncMessage('از حساب ابری خارج شدید.');
+  };
+
+  const handleSyncNow = async () => {
+    setCloudSyncBusy(true);
+    setCloudSyncMessage(null);
+    try {
+      const count = await syncStudioStateToCloud({
+        projects: state.projects,
+        tariffConfig: state.tariffConfig,
+        profile: state.profile,
+        caseStudies: state.caseStudies,
+        mediaShowcase: state.mediaShowcase,
+      });
+      setCloudSyncMessage(`${toPersianDigits(count)} پروژه با موفقیت در فضای ابری ذخیره شد.`);
+    } catch (err) {
+      setCloudSyncMessage(
+        err instanceof Error ? err.message : 'خطا در همگام‌سازی با کلود.'
+      );
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
   const handleOrderSimilarCaseStudy = (cs: CaseStudy) => {
     setWizardPreset({
       title: `پروژه‌ی مشابه ${cs.title}`,
       category: cs.category,
+    });
+    navigate('create-project');
+  };
+
+  const handleCreateProjectFromQuote = (quote: TariffQuoteResult) => {
+    setWizardPreset({
+      title: `پروژه ${quote.categoryLabel} (${toPersianDigits(quote.units)} ${quote.unitLabel})`,
+      category: quote.categoryLabel,
+      description: quote.summaryText,
+      estimatedBudgetToman: quote.totalPriceToman,
+      initialStages: quote.defaultStages,
     });
     navigate('create-project');
   };
@@ -268,6 +420,7 @@ export default function App() {
       unreadNotifications={counts.unreadNotifications}
       designerAvatar={state.profile.avatar}
       designerName={state.profile.name}
+      cloudUserEmail={cloudUser?.email ?? null}
       showMobileDock={showMobileDock}
     >
       {screen === 'dashboard' && (
@@ -281,6 +434,16 @@ export default function App() {
             navigate(s);
           }}
           onOpenProject={handleOpenProject}
+        />
+      )}
+
+      {screen === 'tariff-calculator' && (
+        <TariffCalculatorView
+          tariffConfig={state.tariffConfig}
+          theme={state.theme}
+          onToggleTheme={toggleTheme}
+          onBack={() => goBack('dashboard')}
+          onCreateProjectFromQuote={handleCreateProjectFromQuote}
         />
       )}
 
@@ -318,6 +481,8 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onBack={() => goBack('dashboard')}
           onAdvanceStage={handleAdvanceStage}
+          onApplyGithubSync={handleApplyGithubSync}
+          onToggleBillingMilestone={handleToggleBillingMilestone}
           onOpenChat={() => navigate('chat')}
           onExitClientMode={() => {
             setState((prev) => ({ ...prev, clientSessionCode: null }));
@@ -356,8 +521,16 @@ export default function App() {
         <SettingsView
           theme={state.theme}
           settings={state.settings}
+          tariffConfig={state.tariffConfig}
+          cloudUser={cloudUser}
+          cloudSyncBusy={cloudSyncBusy}
+          cloudSyncMessage={cloudSyncMessage}
           onToggleTheme={toggleTheme}
           onToggleSetting={handleToggleSetting}
+          onUpdateTariffBasePrice={handleUpdateTariffBasePrice}
+          onSignInGoogle={handleSignInGoogle}
+          onSignOutGoogle={handleSignOutGoogle}
+          onSyncNow={handleSyncNow}
           onBack={() => goBack('profile')}
           onOpenSystemStates={() => navigate('system-states')}
         />
@@ -379,6 +552,7 @@ export default function App() {
         <PublicPortfolioView
           profile={state.profile}
           caseStudies={state.caseStudies}
+          mediaShowcase={state.mediaShowcase}
           theme={state.theme}
           onToggleTheme={toggleTheme}
           onBack={() => goBack('dashboard')}
@@ -387,6 +561,7 @@ export default function App() {
             setWizardPreset(undefined);
             navigate('create-project');
           }}
+          onOpenTariffCalculator={() => navigate('tariff-calculator')}
           onOpenCaseStudy={handleOpenCaseStudy}
           onStartChat={() => navigate('chat')}
         />
@@ -410,11 +585,15 @@ export default function App() {
           onBack={() => goBack('portfolio')}
           onOpenPublicPortfolio={() => navigate('portfolio')}
           onLoginSuccess={(project) => {
-            setState((prev) => ({
-              ...prev,
-              activeProjectId: project.id,
-              clientSessionCode: project.trackingCode,
-            }));
+            setState((prev) => {
+              const exists = prev.projects.some((p) => p.id === project.id);
+              return {
+                ...prev,
+                projects: exists ? prev.projects : [project, ...prev.projects],
+                activeProjectId: project.id,
+                clientSessionCode: project.trackingCode,
+              };
+            });
             navigate('project-detail');
           }}
         />
@@ -453,5 +632,13 @@ export default function App() {
         />
       )}
     </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <StudioWorkspace />
+    </AppErrorBoundary>
   );
 }

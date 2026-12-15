@@ -3,7 +3,9 @@ import {
   ArrowRight,
   Bell,
   Briefcase,
+  Calculator,
   CalendarDays,
+  Cloud,
   FileText,
   Home,
   LayoutGrid,
@@ -16,8 +18,48 @@ import {
   Sun,
   User,
 } from 'lucide-react';
-import { ScreenId, ThemeMode } from '../types/portfolio';
+import type { ScreenId, ThemeMode } from '../types/portfolio';
 import { toPersianDigits } from '../utils/portfolioLogic';
+
+export class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || 'خطای غیرمنتظره در برنامه رخ داد.' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          dir="rtl"
+          className="min-h-screen studio-canvas flex items-center justify-center p-6 text-slate-900 dark:text-white"
+        >
+          <div className="max-w-md w-full bg-white/95 dark:bg-[#16142c] border border-slate-200 dark:border-violet-400/25 rounded-[30px] p-6 text-center space-y-4 shadow-xl">
+            <h2 className="text-lg font-extrabold">خطای غیرمنتظره رخ داد</h2>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              لطفاً صفحه را بارگذاری مجدد کنید یا به داشبورد اصلی بازگردید.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-6 py-3 rounded-full bg-[#b80066] text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+            >
+              بارگذاری مجدد صفحه
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export const Avatar: React.FC<{
   src: string;
@@ -136,6 +178,7 @@ interface NavShellProps {
   unreadNotifications: number;
   designerAvatar: string;
   designerName: string;
+  cloudUserEmail?: string | null;
   showMobileDock: boolean;
   children: React.ReactNode;
 }
@@ -157,6 +200,7 @@ export const AppShell: React.FC<NavShellProps> = ({
   unreadNotifications,
   designerAvatar,
   designerName,
+  cloudUserEmail,
   showMobileDock,
   children,
 }) => {
@@ -244,6 +288,18 @@ export const AppShell: React.FC<NavShellProps> = ({
             </div>
             <button
               type="button"
+              onClick={() => onNavigate('tariff-calculator')}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                currentScreen === 'tariff-calculator'
+                  ? 'bg-fuchsia-50 dark:bg-fuchsia-950/50 text-[#b80066] dark:text-fuchsia-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-[#1c1938]'
+              }`}
+            >
+              <Calculator className="w-4 h-4 shrink-0" />
+              <span>محاسبه‌گر آنلاین تعرفه اصناف</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('portfolio')}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                 currentScreen === 'portfolio' || currentScreen === 'case-study'
@@ -281,28 +337,44 @@ export const AppShell: React.FC<NavShellProps> = ({
           </div>
         </div>
 
-        <div className="pt-4 border-t border-slate-200/80 dark:border-violet-400/15 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('notifications')}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white/80 dark:bg-[#191732] border border-slate-200/70 dark:border-violet-400/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#221f42] transition-colors cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            <span>اعلان‌ها</span>
-            {unreadNotifications > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-[#b80066] text-white text-[11px] tabular-nums">
-                {toPersianDigits(unreadNotifications)}
-              </span>
-            )}
-          </button>
+        <div className="space-y-2.5 pt-4 border-t border-slate-200/80 dark:border-violet-400/15">
           <button
             type="button"
             onClick={() => onNavigate('settings')}
-            aria-label="تنظیمات"
-            className="p-2.5 rounded-xl bg-white/80 dark:bg-[#191732] border border-slate-200/70 dark:border-violet-400/15 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#221f42] transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 dark:bg-[#191732] border border-slate-200/70 dark:border-violet-400/15 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#221f42] cursor-pointer"
           >
-            <Settings className="w-4 h-4" />
+            <span className="flex items-center gap-2 min-w-0">
+              <Cloud className="w-3.5 h-3.5 text-[#b80066] dark:text-fuchsia-400 shrink-0" />
+              <span className="truncate">
+                {cloudUserEmail ? `ابری متصل (${cloudUserEmail})` : 'اتصال به حساب ابری'}
+              </span>
+            </span>
+            <span className="text-[#b80066] dark:text-fuchsia-300 shrink-0">مدیریت</span>
           </button>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('notifications')}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white/80 dark:bg-[#191732] border border-slate-200/70 dark:border-violet-400/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#221f42] transition-colors cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              <span>اعلان‌ها</span>
+              {unreadNotifications > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#b80066] text-white text-[11px] tabular-nums">
+                  {toPersianDigits(unreadNotifications)}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              aria-label="تنظیمات"
+              className="p-2.5 rounded-xl bg-white/80 dark:bg-[#191732] border border-slate-200/70 dark:border-violet-400/15 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#221f42] transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </aside>
 

@@ -211,6 +211,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
           </button>
 
+          {/* Tariff Estimator Quick Banner */}
+          <button
+            type="button"
+            onClick={() => onNavigate('tariff-calculator')}
+            className="w-full bg-gradient-to-l from-[#121124] via-[#221c44] to-[#6d1351] text-white rounded-[26px] p-4 card-elevated flex items-center justify-between gap-4 text-right hover:opacity-95 transition-transform cursor-pointer"
+          >
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-extrabold truncate">
+                محاسبه‌گر آنلاین تعرفه اصناف ۱۴۰۵
+              </div>
+              <div className="text-xs text-white/80 mt-0.5 truncate">
+                برآورد لحظه‌ای سایت، اپ موبایل، گرافیک سوشال و موشن با انتخاب قابلیت‌ها
+              </div>
+            </div>
+            <span className="px-3.5 py-2 rounded-full bg-white text-slate-900 text-xs font-extrabold whitespace-nowrap shrink-0">
+              محاسبه قیمت
+            </span>
+          </button>
+
           {/* Urgent Deadline Alert Card */}
           {urgentProject && (
             <button

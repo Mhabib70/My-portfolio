@@ -1,19 +1,31 @@
-import {
+import type {
   ActivityEvent,
+  BillingMilestone,
   ChatThread,
+  GitHubMilestoneSummary,
+  GitHubSyncSnapshot,
   NewProjectDraft,
   NotificationItem,
   PortfolioAppState,
   Project,
   ProjectFilter,
+  TariffConfig,
+  TariffQuoteResult,
+  TariffSelection,
   TaskColumnId,
   TaskItem,
-} from '../types/portfolio';
+} from '../types/portfolio.ts';
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
 export function toPersianDigits(input: string | number): string {
   return String(input).replace(/\d/g, (digit) => PERSIAN_DIGITS[Number(digit)] ?? digit);
+}
+
+export function formatToman(amount: number): string {
+  const rounded = Math.max(0, Math.round(amount));
+  const formatted = rounded.toLocaleString('en-US');
+  return `${toPersianDigits(formatted)} تومان`;
 }
 
 export function normalizeDigits(input: string): string {
@@ -60,7 +72,11 @@ export function toggleTaskSubtask(
         ? Math.round((completedCount / updatedSubtasks.length) * 100)
         : task.progress;
     const nextColumn: TaskColumnId =
-      nextProgress === 100 ? 'done' : nextProgress > 0 && task.column === 'done' ? 'in_progress' : task.column;
+      nextProgress === 100
+        ? 'done'
+        : nextProgress > 0 && task.column === 'done'
+        ? 'in_progress'
+        : task.column;
     return {
       ...task,
       subtasks: updatedSubtasks,
@@ -92,7 +108,6 @@ export function moveTaskColumn(
 export function advanceProjectStage(project: Project, timestampLabel = 'هم‌اکنون'): Project {
   const activeIdx = project.stages.findIndex((s) => s.status === 'active');
   if (activeIdx === -1) {
-    // All stages already completed or none active; ensure 100%
     return {
       ...project,
       progress: 100,
@@ -121,8 +136,284 @@ export function advanceProjectStage(project: Project, timestampLabel = 'هم‌�
     ...project,
     stages: updatedStages,
     progress: nextProgress,
-    status: allDone ? 'تحویل‌شده' : completedCount >= updatedStages.length - 1 ? 'در انتظار تأیید' : 'در حال انجام',
+    status: allDone
+      ? 'تحویل‌شده'
+      : completedCount >= updatedStages.length - 1
+      ? 'در انتظار تأیید'
+      : 'در حال انجام',
     activities: [newEvent, ...project.activities],
+  };
+}
+
+export function buildDefaultBillingMilestones(totalBudgetToman: number): BillingMilestone[] {
+  const safeBudget = totalBudgetToman > 0 ? totalBudgetToman : 28_000_000;
+  return [
+    {
+      id: 'bill-1',
+      title: 'قسط اول • شروع پروژه و معماری',
+      stageLabel: '۳۰٪ پیش‌پرداخت',
+      percentage: 30,
+      amountToman: Math.round(safeBudget * 0.3),
+      status: 'paid',
+      paidAt: '۱۰ آذر ۱۴۰۵',
+    },
+    {
+      id: 'bill-2',
+      title: 'قسط دوم • تأیید طراحی رابط کاربری',
+      stageLabel: '۴۰٪ میان‌کار',
+      percentage: 40,
+      amountToman: Math.round(safeBudget * 0.4),
+      status: 'due',
+    },
+    {
+      id: 'bill-3',
+      title: 'قسط نهایی • تحویل سورس و انتشار',
+      stageLabel: '۳۰٪ تسویه نهایی',
+      percentage: 30,
+      amountToman: Math.round(safeBudget * 0.3),
+      status: 'upcoming',
+    },
+  ];
+}
+
+export function toggleBillingMilestoneStatus(
+  project: Project,
+  milestoneId: string,
+  timestampLabel = 'هم‌اکنون'
+): Project {
+  const currentList =
+    project.billingMilestones && project.billingMilestones.length > 0
+      ? project.billingMilestones
+      : buildDefaultBillingMilestones(project.estimatedBudgetToman ?? 28_000_000);
+
+  let toggledTitle = '';
+  let nextStatusLabel = '';
+
+  const updated = currentList.map((item) => {
+    if (item.id !== milestoneId) return item;
+    toggledTitle = item.title;
+    if (item.status === 'paid') {
+      nextStatusLabel = 'آماده پرداخت';
+      return { ...item, status: 'due' as const, paidAt: undefined };
+    }
+    nextStatusLabel = 'پرداخت‌شده';
+    return { ...item, status: 'paid' as const, paidAt: timestampLabel };
+  });
+
+  const event: ActivityEvent = {
+    id: `act-bill-${Date.now()}`,
+    title: `به‌روزرسانی وضعیت مالی «${toggledTitle}» به ${nextStatusLabel}`,
+    timestamp: timestampLabel,
+  };
+
+  return {
+    ...project,
+    billingMilestones: updated,
+    activities: [event, ...project.activities],
+  };
+}
+
+export function computeBillingTotals(project: Project): {
+  totalToman: number;
+  paidToman: number;
+  remainingToman: number;
+  paidPercent: number;
+} {
+  const milestones =
+    project.billingMilestones && project.billingMilestones.length > 0
+      ? project.billingMilestones
+      : buildDefaultBillingMilestones(project.estimatedBudgetToman ?? 28_000_000);
+
+  const totalToman = milestones.reduce((sum, m) => sum + m.amountToman, 0);
+  const paidToman = milestones
+    .filter((m) => m.status === 'paid')
+    .reduce((sum, m) => sum + m.amountToman, 0);
+  const remainingToman = Math.max(0, totalToman - paidToman);
+  const paidPercent = totalToman > 0 ? Math.round((paidToman / totalToman) * 100) : 0;
+
+  return { totalToman, paidToman, remainingToman, paidPercent };
+}
+
+export function normalizeGithubRepoInput(raw: string): string | null {
+  const cleaned = raw.trim().replace(/\.git$/i, '').replace(/\/+$/, '');
+  if (!cleaned) return null;
+
+  const urlMatch = cleaned.match(/github\.com\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+)/i);
+  const candidate = urlMatch ? urlMatch[1] : cleaned;
+
+  if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
+export function translateCommitToPersian(rawMessage: string): string {
+  const trimmed = rawMessage.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower.startsWith('feat:') || lower.startsWith('feat(')) {
+    return `افزودن قابلیت جدید: ${trimmed.replace(/^feat(\([^)]+\))?:\s*/i, '')}`;
+  }
+  if (lower.startsWith('fix:') || lower.startsWith('fix(')) {
+    return `رفع خطا و پایدارسازی: ${trimmed.replace(/^fix(\([^)]+\))?:\s*/i, '')}`;
+  }
+  if (lower.startsWith('ui:') || lower.startsWith('style:') || lower.includes('design')) {
+    return `به‌روزرسانی رابط کاربری: ${trimmed.replace(/^(ui|style)(\([^)]+\))?:\s*/i, '')}`;
+  }
+  if (lower.startsWith('perf:') || lower.includes('optimiz')) {
+    return `افزایش سرعت و بهینه‌سازی: ${trimmed.replace(/^perf(\([^)]+\))?:\s*/i, '')}`;
+  }
+  if (lower.startsWith('docs:')) {
+    return `تکمیل مستندات فنی: ${trimmed.replace(/^docs:\s*/i, '')}`;
+  }
+  if (lower.startsWith('refactor:')) {
+    return `بازآرایی و بهبود ساختار کد: ${trimmed.replace(/^refactor(\([^)]+\))?:\s*/i, '')}`;
+  }
+  if (lower.startsWith('merge')) {
+    return `ادغام تغییرات نسخه جدید: ${trimmed}`;
+  }
+  return `به‌روزرسانی کد پروژه: ${trimmed}`;
+}
+
+export function computeGithubRoadmapProgress(
+  milestones: GitHubMilestoneSummary[],
+  commitCount: number,
+  fallbackProgress = 50
+): number {
+  if (milestones.length > 0) {
+    const totals = milestones.reduce(
+      (acc, m) => ({
+        open: acc.open + m.openIssues,
+        closed: acc.closed + m.closedIssues,
+      }),
+      { open: 0, closed: 0 }
+    );
+    const totalIssues = totals.open + totals.closed;
+    if (totalIssues > 0) {
+      return Math.min(100, Math.max(10, Math.round((totals.closed / totalIssues) * 100)));
+    }
+    const closedCount = milestones.filter((m) => m.state === 'closed').length;
+    return Math.min(100, Math.max(15, Math.round((closedCount / milestones.length) * 100)));
+  }
+
+  if (commitCount > 0) {
+    return Math.min(95, Math.max(fallbackProgress, Math.min(commitCount, 8) * 10 + 10));
+  }
+  return fallbackProgress;
+}
+
+export function applyGithubSyncToProject(
+  project: Project,
+  snapshot: GitHubSyncSnapshot
+): Project {
+  const alreadyDelivered = project.stages.every((s) => s.status === 'completed');
+  const cappedGithubProgress = alreadyDelivered
+    ? 100
+    : Math.min(90, Math.max(project.progress, snapshot.suggestedProgress));
+  const maxAutoCompletedStages = Math.max(0, project.stages.length - 1);
+  const targetCompleted = alreadyDelivered
+    ? project.stages.length
+    : Math.min(
+        maxAutoCompletedStages,
+        Math.max(1, Math.round((cappedGithubProgress / 100) * project.stages.length))
+      );
+
+  const syncedStages = project.stages.map((stage, idx) => {
+    if (alreadyDelivered || idx < targetCompleted) {
+      return { ...stage, status: 'completed' as const };
+    }
+    if (idx === targetCompleted) {
+      return { ...stage, status: 'active' as const };
+    }
+    return { ...stage, status: 'pending' as const };
+  });
+
+  const latestCommit = snapshot.commits[0];
+  const syncEvent: ActivityEvent = {
+    id: `act-gh-${Date.now()}`,
+    title: latestCommit
+      ? `همگام‌سازی گیت‌هاب (${snapshot.repo}): ${latestCommit.persianSummary}`
+      : `همگام‌سازی زنده با مخزن گیت‌هاب ${snapshot.repo}`,
+    timestamp: `امروز • ساعت ${snapshot.syncedAt}`,
+  };
+
+  return {
+    ...project,
+    githubRepo: snapshot.repo,
+    githubLastSyncedAt: snapshot.syncedAt,
+    githubSuggestedProgress: snapshot.suggestedProgress,
+    githubSync: snapshot,
+    progress: cappedGithubProgress,
+    status: alreadyDelivered
+      ? 'تحویل‌شده'
+      : targetCompleted >= project.stages.length - 1
+      ? 'در انتظار تأیید'
+      : project.status,
+    stages: syncedStages,
+    activities: [syncEvent, ...project.activities],
+  };
+}
+
+export function calculateTariffQuote(
+  config: TariffConfig,
+  selection: TariffSelection
+): TariffQuoteResult {
+  const category =
+    config.categories.find((c) => c.id === selection.categoryId) ?? config.categories[0];
+
+  const clampedUnits = Math.min(
+    category.maxUnits,
+    Math.max(category.minUnits, Math.round(selection.units))
+  );
+  const extraUnits = Math.max(0, clampedUnits - category.minUnits);
+  const unitsCostToman = extraUnits * category.unitPriceToman;
+
+  const activeFeatures = category.features.filter((f) =>
+    selection.selectedFeatureIds.includes(f.id)
+  );
+  const featuresCostToman = activeFeatures.reduce((sum, f) => sum + f.priceToman, 0);
+  const featuresDays = activeFeatures.reduce((sum, f) => sum + f.extraDays, 0);
+
+  const subtotalToman = category.basePriceToman + unitsCostToman + featuresCostToman;
+  const urgencyFactor = selection.urgency === 'urgent' ? config.urgencyMultiplier : 1;
+  const totalPriceToman = Math.round(subtotalToman * urgencyFactor);
+  const urgencySurchargeToman = Math.max(0, totalPriceToman - subtotalToman);
+  const prepaymentToman = Math.round(totalPriceToman * 0.3);
+
+  const rawDays = category.baseDays + extraUnits * category.unitDays + featuresDays;
+  const estimatedDays =
+    selection.urgency === 'urgent' ? Math.max(2, Math.round(rawDays * 0.72)) : Math.round(rawDays);
+
+  const selectedFeatureLabels = activeFeatures.map((f) => f.label);
+  const summaryText = [
+    `برآورد تعرفه صنفی: ${category.label}`,
+    `مقیاس انتخاب‌شده: ${toPersianDigits(clampedUnits)} ${category.unitLabel}`,
+    `امکانات افزوده: ${
+      selectedFeatureLabels.length > 0 ? selectedFeatureLabels.join('، ') : 'پکیج استاندارد پایه'
+    }`,
+    `زمان تحویل تخمینی: ${toPersianDigits(estimatedDays)} روز کاری (${
+      selection.urgency === 'urgent' ? 'تحویل فوری' : 'زمان‌بندی استاندارد'
+    })`,
+    `مبلغ کل: ${formatToman(totalPriceToman)} (پیش‌پرداخت ۳۰٪: ${formatToman(prepaymentToman)})`,
+  ].join('\n');
+
+  return {
+    categoryId: category.id,
+    categoryLabel: category.label,
+    guildReference: category.guildReference,
+    units: clampedUnits,
+    unitLabel: category.unitLabel,
+    basePriceToman: category.basePriceToman,
+    unitsCostToman,
+    featuresCostToman,
+    subtotalToman,
+    urgencySurchargeToman,
+    totalPriceToman,
+    prepaymentToman,
+    estimatedDays,
+    selectedFeatureLabels,
+    defaultStages: category.defaultStages,
+    summaryText,
   };
 }
 
@@ -154,6 +445,9 @@ export function createNewProject(
       ? draft.initialStages
       : ['وایرفریم', 'رابط کاربری', 'پروتوتایپ', 'تحویل'];
 
+  const budget = draft.estimatedBudgetToman ?? 28_000_000;
+  const normalizedRepo = draft.githubRepo ? normalizeGithubRepoInput(draft.githubRepo) : null;
+
   const createdProject: Project = {
     id: `prj-${Date.now()}`,
     trackingCode,
@@ -176,6 +470,9 @@ export function createNewProject(
     coverImage: defaultCoverImage,
     team: [state.projects[0]?.team[0]].filter(Boolean),
     extraTeamCount: 1,
+    githubRepo: normalizedRepo ?? undefined,
+    estimatedBudgetToman: budget,
+    billingMilestones: buildDefaultBillingMilestones(budget),
     stages: stageLabels.map((label, idx) => ({
       id: idx + 1,
       label,

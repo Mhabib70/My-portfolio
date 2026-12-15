@@ -2,14 +2,26 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Calculator,
+  Cloud,
   FolderX,
+  LogIn,
+  LogOut,
   RefreshCw,
   Settings,
   Star,
   WifiOff,
 } from 'lucide-react';
-import { AppSettings, CaseStudy, DesignerProfile, ThemeMode } from '../types/portfolio';
-import { toPersianDigits } from '../utils/portfolioLogic';
+import type { User } from 'firebase/auth';
+import type {
+  AppSettings,
+  CaseStudy,
+  DesignerProfile,
+  TariffCategoryId,
+  TariffConfig,
+  ThemeMode,
+} from '../types/portfolio';
+import { formatToman, toPersianDigits } from '../utils/portfolioLogic';
 import { Avatar, ShowcaseImage, SubScreenHeader, ThemeToggleButton } from './CommonUI';
 
 /* 1. Designer Profile View (06_7b4b5afe.png) */
@@ -265,12 +277,20 @@ export const DesignerProfileView: React.FC<ProfileViewProps> = ({
   );
 };
 
-/* 2. Settings View (14_a66e01a4.png) */
+/* 2. Settings View (14_a66e01a4.png) + Cloud Sync + Tariff Base Rates Editor */
 interface SettingsViewProps {
   theme: ThemeMode;
   settings: AppSettings;
+  tariffConfig: TariffConfig;
+  cloudUser: User | null;
+  cloudSyncBusy: boolean;
+  cloudSyncMessage: string | null;
   onToggleTheme: () => void;
   onToggleSetting: (key: keyof AppSettings) => void;
+  onUpdateTariffBasePrice: (categoryId: TariffCategoryId, nextBaseToman: number) => void;
+  onSignInGoogle: () => void;
+  onSignOutGoogle: () => void;
+  onSyncNow: () => void;
   onBack: () => void;
   onOpenSystemStates: () => void;
 }
@@ -278,8 +298,16 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({
   theme,
   settings,
+  tariffConfig,
+  cloudUser,
+  cloudSyncBusy,
+  cloudSyncMessage,
   onToggleTheme,
   onToggleSetting,
+  onUpdateTariffBasePrice,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onSyncNow,
   onBack,
   onOpenSystemStates,
 }) => (
@@ -310,6 +338,116 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         >
           تغییر تم
         </button>
+      </div>
+    </section>
+
+    {/* Firebase Cloud Sync Card */}
+    <section className="bg-white/95 dark:bg-[#16142c] border border-slate-200/70 dark:border-violet-400/20 rounded-[28px] p-5 sm:p-6 card-elevated space-y-4">
+      <div className="flex items-center gap-2.5">
+        <Cloud className="w-5 h-5 text-[#b80066] dark:text-fuchsia-400" />
+        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+          همگام‌سازی ابری و حساب کاربری
+        </h2>
+      </div>
+
+      {cloudUser ? (
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+                متصل با حساب گوگل
+              </div>
+              <div className="text-xs font-latin text-slate-700 dark:text-slate-200 truncate">
+                {cloudUser.email}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onSignOutGoogle}
+              className="px-3.5 py-2 rounded-full bg-white dark:bg-[#232042] text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>خروج</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSyncNow}
+            disabled={cloudSyncBusy}
+            className="w-full py-3 px-4 rounded-full bg-[#121124] dark:bg-fuchsia-600 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${cloudSyncBusy ? 'animate-spin' : ''}`} />
+            <span>
+              {cloudSyncBusy ? 'در حال ذخیره‌سازی در فضای ابری...' : 'ذخیره و همگام‌سازی پروژه‌ها و تعرفه در کلود'}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            برای همگام‌سازی پروژه‌ها، کدهای پیگیری مشتریان و جدول تعرفه اصناف بین موبایل و دسکتاپ وارد حساب گوگل شوید.
+          </p>
+          <button
+            type="button"
+            onClick={onSignInGoogle}
+            className="px-5 py-2.5 rounded-full bg-[#b80066] hover:bg-[#9f0058] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shrink-0"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>ورود با گوگل</span>
+          </button>
+        </div>
+      )}
+
+      {cloudSyncMessage && (
+        <p role="status" className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          {cloudSyncMessage}
+        </p>
+      )}
+    </section>
+
+    {/* Editable Guild Tariff Base Rates */}
+    <section className="bg-white/95 dark:bg-[#16142c] border border-slate-200/70 dark:border-violet-400/20 rounded-[28px] p-5 sm:p-6 card-elevated space-y-4">
+      <div className="flex items-center gap-2.5">
+        <Calculator className="w-5 h-5 text-[#b80066] dark:text-fuchsia-400" />
+        <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+          تنظیم نرخ پایه تعرفه اصناف (تومان)
+        </h2>
+      </div>
+      <div className="space-y-3">
+        {tariffConfig.categories.map((cat) => (
+          <div
+            key={cat.id}
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-violet-400/15 last:border-b-0 last:pb-0"
+          >
+            <div>
+              <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                {cat.label}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                نرخ فعلی: {formatToman(cat.basePriceToman)}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateTariffBasePrice(cat.id, Math.max(1_000_000, cat.basePriceToman - 1_000_000))
+                }
+                className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#232042] text-xs font-bold cursor-pointer tabular-nums"
+              >
+                -۱ میلیون
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateTariffBasePrice(cat.id, cat.basePriceToman + 1_000_000)}
+                className="px-3 py-1.5 rounded-full bg-fuchsia-50 dark:bg-fuchsia-950/60 text-[#b80066] dark:text-fuchsia-300 text-xs font-bold cursor-pointer tabular-nums"
+              >
+                +۱ میلیون
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </section>
 

@@ -1,0 +1,96 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Publicly readable designer identity without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly private user PII (email, verification metadata).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "StudioConfig": {
+      "title": "StudioConfig",
+      "description": "Public portfolio settings and editable Iranian guild tariff configuration.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tariffConfig": { "type": "object" },
+        "profile": { "type": "object" },
+        "caseStudies": { "type": "array" },
+        "mediaShowcase": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "tariffConfig", "updatedAt"]
+    },
+    "ProjectRecord": {
+      "title": "ProjectRecord",
+      "description": "Designer-owned project workspace with GitHub roadmap sync and billing milestones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trackingCode": { "type": "string", "pattern": "^[A-Z0-9\\-]+$", "minLength": 3, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "status": { "type": "string", "enum": ["در حال انجام", "در انتظار تأیید", "تحویل‌شده"] },
+        "progress": { "type": "number" },
+        "githubRepo": { "type": "string", "maxLength": 160 },
+        "estimatedBudgetToman": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "trackingCode", "title", "status", "progress", "updatedAt"]
+    },
+    "TrackedProjectPublic": {
+      "title": "TrackedProjectPublic",
+      "description": "Sanitized client-facing live project tracker keyed by uppercase tracking code (no PII).",
+      "type": "object",
+      "properties": {
+        "trackingCode": { "type": "string", "pattern": "^[A-Z0-9\\-]+$", "minLength": 3, "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["در حال انجام", "در انتظار تأیید", "تحویل‌شده"] },
+        "progress": { "type": "number" },
+        "stages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingCode", "ownerUid", "title", "status", "progress", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public profile stub keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document accessible strictly to owner or bootstrapped admin."
+    },
+    "/studioConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StudioConfig" },
+      "description": "Public portfolio & guild tariff rate sheet managed by verified designer/admin."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectRecord" },
+      "description": "Authenticated designer project workspaces synced to Firestore."
+    },
+    "/trackedProjects/{trackingCode}": {
+      "schema": { "$ref": "#/entities/TrackedProjectPublic" },
+      "description": "Client-lookup documents keyed by tracking code for live progress without PII exposure."
+    }
+  }
+}

@@ -15,7 +15,8 @@ export type ScreenId =
   | 'case-study'
   | 'client-login'
   | 'settings'
-  | 'system-states';
+  | 'system-states'
+  | 'tariff-calculator';
 
 export type ProjectStatus = 'در حال انجام' | 'در انتظار تأیید' | 'تحویل‌شده';
 
@@ -51,6 +52,51 @@ export interface ActivityEvent {
   timestamp: string;
 }
 
+export interface GitHubCommitSummary {
+  sha: string;
+  shortSha: string;
+  rawMessage: string;
+  persianSummary: string;
+  author: string;
+  dateIso: string;
+  url: string;
+}
+
+export interface GitHubMilestoneSummary {
+  id: number;
+  title: string;
+  openIssues: number;
+  closedIssues: number;
+  state: 'open' | 'closed';
+}
+
+export interface GitHubSyncSnapshot {
+  repo: string;
+  fullName: string;
+  description: string;
+  defaultBranch: string;
+  branchesCount: number;
+  stars: number;
+  openIssues: number;
+  language: string;
+  htmlUrl: string;
+  pushedAt: string;
+  syncedAt: string;
+  suggestedProgress: number;
+  commits: GitHubCommitSummary[];
+  milestones: GitHubMilestoneSummary[];
+}
+
+export interface BillingMilestone {
+  id: string;
+  title: string;
+  stageLabel: string;
+  percentage: number;
+  amountToman: number;
+  status: 'paid' | 'due' | 'upcoming';
+  paidAt?: string;
+}
+
 export interface Project {
   id: string;
   trackingCode: string;
@@ -75,6 +121,12 @@ export interface Project {
   stages: ProjectStage[];
   files: ProjectFile[];
   activities: ActivityEvent[];
+  githubRepo?: string;
+  githubLastSyncedAt?: string;
+  githubSuggestedProgress?: number;
+  githubSync?: GitHubSyncSnapshot;
+  estimatedBudgetToman?: number;
+  billingMilestones?: BillingMilestone[];
 }
 
 export type TaskColumnId = 'todo' | 'in_progress' | 'done';
@@ -164,6 +216,13 @@ export interface NotificationItem {
   targetThreadId?: string;
 }
 
+export interface CaseStudyComparison {
+  beforeTitle: string;
+  afterTitle: string;
+  beforePoints: string[];
+  afterPoints: string[];
+}
+
 export interface CaseStudy {
   id: string;
   category: string;
@@ -181,6 +240,78 @@ export interface CaseStudy {
     label: string;
     tone: 'green' | 'blue';
   }[];
+  comparison?: CaseStudyComparison;
+}
+
+export interface MediaShowcaseItem {
+  id: string;
+  kind: 'social' | 'motion';
+  kindLabel: string;
+  title: string;
+  client: string;
+  dimensions: string;
+  durationOrSlides: string;
+  previewTag: string;
+  palette: 'fuchsia' | 'violet' | 'sky' | 'emerald';
+  summary: string;
+}
+
+export type TariffCategoryId = 'website' | 'mobile_app' | 'ui_ux' | 'social_graphics' | 'motion';
+
+export interface TariffFeature {
+  id: string;
+  label: string;
+  description: string;
+  priceToman: number;
+  extraDays: number;
+}
+
+export interface TariffCategory {
+  id: TariffCategoryId;
+  label: string;
+  shortDesc: string;
+  guildReference: string;
+  basePriceToman: number;
+  unitLabel: string;
+  minUnits: number;
+  maxUnits: number;
+  unitPriceToman: number;
+  baseDays: number;
+  unitDays: number;
+  defaultStages: string[];
+  features: TariffFeature[];
+}
+
+export interface TariffConfig {
+  guildYearLabel: string;
+  urgencyMultiplier: number;
+  categories: TariffCategory[];
+}
+
+export interface TariffSelection {
+  categoryId: TariffCategoryId;
+  units: number;
+  selectedFeatureIds: string[];
+  urgency: 'normal' | 'urgent';
+}
+
+export interface TariffQuoteResult {
+  categoryId: TariffCategoryId;
+  categoryLabel: string;
+  guildReference: string;
+  units: number;
+  unitLabel: string;
+  basePriceToman: number;
+  unitsCostToman: number;
+  featuresCostToman: number;
+  subtotalToman: number;
+  urgencySurchargeToman: number;
+  totalPriceToman: number;
+  prepaymentToman: number;
+  estimatedDays: number;
+  selectedFeatureLabels: string[];
+  defaultStages: string[];
+  summaryText: string;
 }
 
 export interface DesignerProfile {
@@ -219,6 +350,8 @@ export interface NewProjectDraft {
   deadlineLabel: string;
   accent: ProjectAccentTheme;
   initialStages: string[];
+  githubRepo?: string;
+  estimatedBudgetToman?: number;
 }
 
 export interface PortfolioAppState {
@@ -230,6 +363,8 @@ export interface PortfolioAppState {
   threads: ChatThread[];
   notifications: NotificationItem[];
   caseStudies: CaseStudy[];
+  mediaShowcase: MediaShowcaseItem[];
+  tariffConfig: TariffConfig;
   recentSearches: string[];
   profile: DesignerProfile;
   settings: AppSettings;
