@@ -10,8 +10,11 @@ cloud service, no external SDK, no sanctions-dependent provider.
   Sessions are opaque 256-bit tokens in an `HttpOnly; SameSite=Lax` cookie (30-day TTL).
   Registration requires a valid email and a password of at least 8 characters.
 - **Admin**: an account is admin iff its email is listed in the `ADMIN_EMAILS`
-  environment variable **at registration time**. Admin status is stored server-side
-  and never decided in client code.
+  environment variable **at registration time**. If `ADMIN_EMAILS` is unset, the
+  **first registered account** is bootstrapped as admin (single-owner app).
+  Admin status is stored server-side and never decided in client code.
+- **Backups**: the server copies `data/cloud-db.json` into `data/backups/` on
+  startup and every 24 hours, keeping the last 7 daily snapshots.
 - **Storage**: users, sessions, projects, tracked (client-portal) projects and the
   studio config live in `data/cloud-db.json`, written atomically (tmp file + rename).
 
@@ -40,6 +43,6 @@ cloud service, no external SDK, no sanctions-dependent provider.
 9. Invalid tracking code format → 400
 10. Forged session cookie → token not found in server store → 401
 11. Admin escalation by re-registering a different email → admin only via
-    `ADMIN_EMAILS` match at registration
+    `ADMIN_EMAILS` match or empty-user bootstrap (first account only)
 12. Cross-user tracking-code collision → codes are unique per tracking code key;
     last sync for a code wins, ownership stays with the syncing user
