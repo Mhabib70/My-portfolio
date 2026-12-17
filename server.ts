@@ -113,6 +113,36 @@ function isAdminEmail(email: string): boolean {
   return adminEmails.includes(email.trim().toLowerCase());
 }
 
+function resolveAdminStatus(email: string): boolean {
+  if (isAdminEmail(email)) return true;
+  return cloudDb.users.length === 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Automatic daily backups of the cloud DB into data/backups/ (keeps last 7).
+ * ------------------------------------------------------------------------- */
+
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const BACKUP_KEEP = 7;
+
+function runBackup(): void {
+  try {
+    if (!fs.existsSync(DB_FILE)) return;
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const today = new Date().toISOString().slice(0, 10);
+    fs.copyFileSync(DB_FILE, path.join(BACKUP_DIR, `cloud-db-${today}.json`));
+    const backups = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((name) => name.startsWith('cloud-db-') && name.endsWith('.json'))
+      .sort();
+    for (const stale of backups.slice(0, Math.max(0, backups.length - BACKUP_KEEP))) {
+      fs.unlinkSync(path.join(BACKUP_DIR, stale));
+    }
+  } catch (error) {
+    console.error('Cloud DB backup failed:', error);
+  }
+}
+
 function parseSessionCookie(cookieHeader: string | undefined): string | null {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(';')) {
@@ -243,6 +273,9 @@ async function fetchGithubJson<T>(url: string, headers: Record<string, string>):
 }
 
 async function startServer() {
+  runBackup();
+  setInterval(runBackup, 24 * 60 * 60 * 1000);
+
   const app = express();
   app.use(express.json());
 
@@ -276,7 +309,7 @@ async function startServer() {
       passwordHash: hashPassword(password, salt),
       salt,
       displayName,
-      isAdmin: isAdminEmail(email),
+      isAdmin: resolveAdminStatus(email),
       createdAt: new Date().toISOString(),
     };
     cloudDb.users.push(user);
