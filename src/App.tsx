@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { ASSETS, INITIAL_APP_STATE } from './data/seedData';
 import type {
@@ -32,37 +32,56 @@ import {
   toggleTaskSubtask,
   toPersianDigits,
 } from './utils/portfolioLogic';
-import {
-  fetchPublicStudioConfig,
-  signInWithGoogle,
-  signOutUser,
-  subscribeAuth,
-  subscribeUserProjects,
-  syncStudioStateToCloud,
-} from './firebase';
 import { AppErrorBoundary, AppShell } from './components/CommonUI';
 import { DashboardView } from './components/DashboardView';
-import { TaskBoardView } from './components/TaskBoardView';
-import { CalendarView } from './components/CalendarView';
-import { ProjectDetailView } from './components/ProjectDetailView';
-import { MessagesAndChatView } from './components/MessagesAndChatView';
-import {
-  DesignerProfileView,
-  SettingsView,
-  SystemStatesView,
-} from './components/ProfileAndSettingsView';
-import {
-  CaseStudyView,
-  ClientLoginView,
-  PublicPortfolioView,
-} from './components/PublicPortfolioAndPortalView';
-import {
-  CreateProjectWizardView,
-  GlobalSearchView,
-  NotificationsView,
-  type WizardPreset,
-} from './components/UtilityViews';
-import { TariffCalculatorView } from './components/TariffCalculatorView';
+import type { WizardPreset } from './components/UtilityViews';
+
+const importFirebase = () => import('./firebase');
+
+const TaskBoardView = lazy(() =>
+  import('./components/TaskBoardView').then((m) => ({ default: m.TaskBoardView }))
+);
+const CalendarView = lazy(() =>
+  import('./components/CalendarView').then((m) => ({ default: m.CalendarView }))
+);
+const ProjectDetailView = lazy(() =>
+  import('./components/ProjectDetailView').then((m) => ({ default: m.ProjectDetailView }))
+);
+const MessagesAndChatView = lazy(() =>
+  import('./components/MessagesAndChatView').then((m) => ({ default: m.MessagesAndChatView }))
+);
+const DesignerProfileView = lazy(() =>
+  import('./components/ProfileAndSettingsView').then((m) => ({ default: m.DesignerProfileView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/ProfileAndSettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const SystemStatesView = lazy(() =>
+  import('./components/ProfileAndSettingsView').then((m) => ({ default: m.SystemStatesView }))
+);
+const CaseStudyView = lazy(() =>
+  import('./components/PublicPortfolioAndPortalView').then((m) => ({ default: m.CaseStudyView }))
+);
+const ClientLoginView = lazy(() =>
+  import('./components/PublicPortfolioAndPortalView').then((m) => ({ default: m.ClientLoginView }))
+);
+const PublicPortfolioView = lazy(() =>
+  import('./components/PublicPortfolioAndPortalView').then((m) => ({
+    default: m.PublicPortfolioView,
+  }))
+);
+const CreateProjectWizardView = lazy(() =>
+  import('./components/UtilityViews').then((m) => ({ default: m.CreateProjectWizardView }))
+);
+const GlobalSearchView = lazy(() =>
+  import('./components/UtilityViews').then((m) => ({ default: m.GlobalSearchView }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/UtilityViews').then((m) => ({ default: m.NotificationsView }))
+);
+const TariffCalculatorView = lazy(() =>
+  import('./components/TariffCalculatorView').then((m) => ({ default: m.TariffCalculatorView }))
+);
 
 const STORAGE_KEY = 'arvin_portfolio_state_v2';
 const THEME_STORAGE_KEY = 'arvin_portfolio_theme';
@@ -75,19 +94,45 @@ const PRIMARY_DOCK_SCREENS: ScreenId[] = [
   'profile',
 ];
 
+function isPlausiblePortfolioState(value: unknown): value is Partial<PortfolioAppState> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  const arrayKeys = [
+    'projects',
+    'tasks',
+    'caseStudies',
+    'threads',
+    'notifications',
+    'calendarCards',
+    'scheduleSlots',
+    'mediaShowcase',
+  ];
+  const objectKeys = ['tariffConfig', 'profile', 'settings'];
+  return (
+    arrayKeys.every((key) => !(key in v) || Array.isArray(v[key])) &&
+    objectKeys.every(
+      (key) => !(key in v) || (v[key] !== null && typeof v[key] === 'object' && !Array.isArray(v[key]))
+    ) &&
+    (!('theme' in v) || v.theme === 'dark' || v.theme === 'light') &&
+    (!('activeProjectId' in v) || typeof v.activeProjectId === 'string' || v.activeProjectId === null)
+  );
+}
+
 function loadInitialState(): PortfolioAppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PortfolioAppState>;
-      return {
-        ...INITIAL_APP_STATE,
-        ...parsed,
-        tariffConfig: parsed.tariffConfig ?? INITIAL_APP_STATE.tariffConfig,
-        mediaShowcase: parsed.mediaShowcase ?? INITIAL_APP_STATE.mediaShowcase,
-        theme: savedTheme === 'dark' ? 'dark' : parsed.theme ?? INITIAL_APP_STATE.theme,
-      };
+      const parsed: unknown = JSON.parse(raw);
+      if (isPlausiblePortfolioState(parsed)) {
+        return {
+          ...INITIAL_APP_STATE,
+          ...parsed,
+          tariffConfig: parsed.tariffConfig ?? INITIAL_APP_STATE.tariffConfig,
+          mediaShowcase: parsed.mediaShowcase ?? INITIAL_APP_STATE.mediaShowcase,
+          theme: savedTheme === 'dark' ? 'dark' : parsed.theme ?? INITIAL_APP_STATE.theme,
+        };
+      }
     }
     if (savedTheme === 'dark' || savedTheme === 'light') {
       return { ...INITIAL_APP_STATE, theme: savedTheme };
@@ -96,6 +141,14 @@ function loadInitialState(): PortfolioAppState {
     // Fallback cleanly to deterministic seed data
   }
   return INITIAL_APP_STATE;
+}
+
+function ViewFallback() {
+  return (
+    <div className="flex items-center justify-center min-h-[50vh] text-slate-500 dark:text-slate-400 text-sm">
+      در حال بارگذاری…
+    </div>
+  );
 }
 
 function StudioWorkspace() {
@@ -122,53 +175,77 @@ function StudioWorkspace() {
 
   // Subscribe to Firebase Auth & public studio config
   useEffect(() => {
-    const unsub = subscribeAuth((user) => {
-      setCloudUser(user);
-      setAuthReady(true);
-    });
-
-    fetchPublicStudioConfig()
-      .then((remoteConfig) => {
-        if (!remoteConfig) return;
-        setState((prev) => ({
-          ...prev,
-          tariffConfig: remoteConfig.tariffConfig ?? prev.tariffConfig,
-          profile: remoteConfig.profile ?? prev.profile,
-          caseStudies:
-            remoteConfig.caseStudies && remoteConfig.caseStudies.length > 0
-              ? remoteConfig.caseStudies
-              : prev.caseStudies,
-          mediaShowcase:
-            remoteConfig.mediaShowcase && remoteConfig.mediaShowcase.length > 0
-              ? remoteConfig.mediaShowcase
-              : prev.mediaShowcase,
-        }));
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    importFirebase()
+      .then((fb) => {
+        if (cancelled) return;
+        unsub = fb.subscribeAuth((user) => {
+          setCloudUser(user);
+          setAuthReady(true);
+        });
+        return fb.fetchPublicStudioConfig()
+          .then((remoteConfig) => {
+            if (cancelled || !remoteConfig) return;
+            setState((prev) => ({
+              ...prev,
+              tariffConfig: remoteConfig.tariffConfig ?? prev.tariffConfig,
+              profile: remoteConfig.profile ?? prev.profile,
+              caseStudies:
+                remoteConfig.caseStudies && remoteConfig.caseStudies.length > 0
+                  ? remoteConfig.caseStudies
+                  : prev.caseStudies,
+              mediaShowcase:
+                remoteConfig.mediaShowcase && remoteConfig.mediaShowcase.length > 0
+                  ? remoteConfig.mediaShowcase
+                  : prev.mediaShowcase,
+            }));
+          })
+          .catch(() => {
+            // Offline or public config not published yet; keep local seed data silently
+          });
       })
       .catch(() => {
-        // Offline or public config not published yet; keep local seed data silently
+        // Firebase module failed to load; keep local-only mode
       });
 
-    return unsub;
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, []);
 
   // Subscribe to authenticated user's cloud projects once authReady is true
   const cloudUid = cloudUser?.uid;
   useEffect(() => {
     if (!authReady || !cloudUid) return;
-    const unsub = subscribeUserProjects(cloudUid, (cloudProjects) => {
-      if (cloudProjects.length === 0) return;
-      setState((prev) => {
-        const mergedMap = new Map(prev.projects.map((p) => [p.id, p]));
-        for (const cp of cloudProjects) {
-          mergedMap.set(cp.id, cp);
-        }
-        return {
-          ...prev,
-          projects: Array.from(mergedMap.values()),
-        };
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    importFirebase()
+      .then((fb) => {
+        if (cancelled) return;
+        unsub = fb.subscribeUserProjects(cloudUid, (cloudProjects) => {
+          if (cloudProjects.length === 0) return;
+          setState((prev) => {
+            const mergedMap = new Map(prev.projects.map((p) => [p.id, p]));
+            for (const cp of cloudProjects) {
+              mergedMap.set(cp.id, cp);
+            }
+            return {
+              ...prev,
+              projects: Array.from(mergedMap.values()),
+            };
+          });
+        });
+      })
+      .catch(() => {
+        // Firebase module failed to load; keep local-only mode
       });
-    });
-    return unsub;
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [authReady, cloudUid]);
 
   const navigate = (nextScreen: ScreenId) => {
@@ -346,6 +423,7 @@ function StudioWorkspace() {
     setCloudSyncBusy(true);
     setCloudSyncMessage(null);
     try {
+      const { signInWithGoogle } = await importFirebase();
       const user = await signInWithGoogle();
       setCloudSyncMessage(`خوش آمدید ${user.displayName || user.email}! همگام‌سازی ابری فعال شد.`);
     } catch {
@@ -356,6 +434,7 @@ function StudioWorkspace() {
   };
 
   const handleSignOutGoogle = async () => {
+    const { signOutUser } = await importFirebase();
     await signOutUser();
     setCloudSyncMessage('از حساب ابری خارج شدید.');
   };
@@ -364,6 +443,7 @@ function StudioWorkspace() {
     setCloudSyncBusy(true);
     setCloudSyncMessage(null);
     try {
+      const { syncStudioStateToCloud } = await importFirebase();
       const count = await syncStudioStateToCloud({
         projects: state.projects,
         tariffConfig: state.tariffConfig,
@@ -423,6 +503,7 @@ function StudioWorkspace() {
       cloudUserEmail={cloudUser?.email ?? null}
       showMobileDock={showMobileDock}
     >
+      <Suspense fallback={<ViewFallback />}>
       {screen === 'dashboard' && (
         <DashboardView
           state={state}
@@ -631,6 +712,7 @@ function StudioWorkspace() {
           initialPreset={wizardPreset}
         />
       )}
+      </Suspense>
     </AppShell>
   );
 }

@@ -16,6 +16,25 @@ import type {
 } from './src/types/portfolio.ts';
 
 const PORT = 3000;
+const SYNC_RATE_LIMIT = 30;
+const SYNC_RATE_WINDOW_MS = 60_000;
+
+const syncRateWindow = new Map<string, number[]>();
+
+function isSyncRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const hits = (syncRateWindow.get(ip) ?? []).filter((t) => now - t < SYNC_RATE_WINDOW_MS);
+  hits.push(now);
+  syncRateWindow.set(ip, hits);
+  if (syncRateWindow.size > 10_000) {
+    for (const [key, times] of syncRateWindow) {
+      if (times.every((t) => now - t >= SYNC_RATE_WINDOW_MS)) {
+        syncRateWindow.delete(key);
+      }
+    }
+  }
+  return hits.length > SYNC_RATE_LIMIT;
+}
 
 async function fetchGithubJson<T>(url: string, headers: Record<string, string>): Promise<{ ok: boolean; status: number; data: T | null }> {
   const response = await fetch(url, { headers });
@@ -35,6 +54,14 @@ async function startServer() {
   });
 
   app.get('/api/github/sync', async (req, res) => {
+    const clientIp = req.ip ?? 'unknown';
+    if (isSyncRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.',
+      });
+      return;
+    }
+
     const rawRepo = typeof req.query.repo === 'string' ? req.query.repo : '';
     const repoSlug = normalizeGithubRepoInput(rawRepo);
 

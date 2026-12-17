@@ -15,4 +15,6 @@ test('Security Rules enforce Eight Pillars structural invariants', () => {
   assert.match(rulesText, /allow list: if isSignedIn\(\) && resource\.data\.ownerUid == request\.auth\.uid;/);
   assert.match(rulesText, /incoming\(\)\.ownerUid == existing\(\)\.ownerUid/);
   assert.match(rulesText, /data\.updatedAt == request\.time/);
+  assert.doesNotMatch(rulesText, /@gmail\.com/);
+  assert.doesNotMatch(rulesText, /request\.auth\.token\.email ==/);
 });

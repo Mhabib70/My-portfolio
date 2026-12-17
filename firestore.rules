@@ -37,10 +37,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'mhf13701013@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     // 3. Entity Validation Helpers
@@ -143,6 +140,12 @@ service cloud.firestore {
         allow create, update: if isValidId(userId) && isVerifiedUser() && isOwner(userId) && isValidPrivateUser(incoming(), userId);
         allow delete: if false;
       }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create, update, delete: if false;
     }
 
     match /studioConfig/{configId} {

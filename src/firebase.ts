@@ -52,14 +52,8 @@ export interface FirestoreErrorInfo {
   path: string | null;
   authInfo: {
     userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
     isAnonymous?: boolean | null;
     tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
   };
 }
 
@@ -72,21 +66,16 @@ export function handleFirestoreError(
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
       isAnonymous: auth.currentUser?.isAnonymous ?? null,
       tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) ?? [],
     },
     operationType,
     path,
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  throw new Error(
+    `عملیات Firestore ناموفق بود (${errInfo.operationType} روی ${errInfo.path ?? 'نامشخص'}).`
+  );
 }
 
 export async function testConnection(): Promise<void> {
@@ -163,6 +152,51 @@ function sanitizeTrackedProjectPayload(project: Project, ownerUid: string) {
   };
 }
 
+function sanitizeProjectPayload(project: Project, ownerUid: string) {
+  return {
+    id: project.id,
+    ownerUid,
+    trackingCode: project.trackingCode.toUpperCase(),
+    title: project.title.slice(0, 180),
+    category: project.category.slice(0, 120),
+    clientName: project.clientName.slice(0, 120),
+    clientShort: project.clientShort.slice(0, 80),
+    description: project.description.slice(0, 2000),
+    status: project.status,
+    progress: Math.min(100, Math.max(0, project.progress)),
+    docsCount: project.docsCount,
+    commentsCount: project.commentsCount,
+    fileCount: project.fileCount,
+    deadlineLabel: project.deadlineLabel.slice(0, 80),
+    daysRemaining: project.daysRemaining ?? null,
+    isUrgent: project.isUrgent,
+    featured: project.featured,
+    accent: project.accent,
+    coverImage: project.coverImage.slice(0, 500),
+    team: project.team.slice(0, 12),
+    extraTeamCount: project.extraTeamCount,
+    stages: project.stages.slice(0, 12),
+    files: project.files.slice(0, 30),
+    activities: project.activities.slice(0, 30),
+    githubRepo: project.githubRepo ?? '',
+    githubLastSyncedAt: project.githubLastSyncedAt ?? '',
+    githubSuggestedProgress: project.githubSuggestedProgress ?? 0,
+    githubSync: project.githubSync ?? null,
+    estimatedBudgetToman: project.estimatedBudgetToman ?? 0,
+    billingMilestones: (project.billingMilestones ?? []).slice(0, 12),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function checkStudioAdmin(uid: string): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
 export async function syncStudioStateToCloud(params: {
   projects: Project[];
   tariffConfig: TariffConfig;
@@ -180,18 +214,13 @@ export async function syncStudioStateToCloud(params: {
 
   for (const project of slicedProjects) {
     const projectRef = doc(db, 'projects', project.id);
-    batch.set(projectRef, {
-      ...project,
-      ownerUid: user.uid,
-      trackingCode: project.trackingCode.toUpperCase(),
-      updatedAt: serverTimestamp(),
-    });
+    batch.set(projectRef, sanitizeProjectPayload(project, user.uid));
 
     const trackedRef = doc(db, 'trackedProjects', project.trackingCode.toUpperCase());
     batch.set(trackedRef, sanitizeTrackedProjectPayload(project, user.uid));
   }
 
-  if (user.email === 'mhf13701013@gmail.com') {
+  if (await checkStudioAdmin(user.uid)) {
     batch.set(doc(db, 'studioConfig', 'main'), {
       ownerUid: user.uid,
       tariffConfig: params.tariffConfig,
@@ -249,15 +278,15 @@ export async function lookupTrackedProjectInCloud(code: string): Promise<Project
       description: raw.description || '',
       status: raw.status || 'در حال انجام',
       progress: raw.progress ?? 50,
-      docsCount: raw.files?.length ?? 2,
-      commentsCount: 2,
-      fileCount: raw.files?.length ?? 2,
-      deadlineLabel: raw.deadlineLabel || '۲۵ آذر ۱۴۰۵',
+      docsCount: raw.files?.length ?? 0,
+      commentsCount: 0,
+      fileCount: raw.files?.length ?? 0,
+      deadlineLabel: raw.deadlineLabel || '',
       featured: false,
       accent: 'magenta',
       coverImage: raw.coverImage || '',
       team: [],
-      extraTeamCount: 1,
+      extraTeamCount: 0,
       stages: raw.stages || [],
       files: raw.files || [],
       activities: raw.activities || [],
