@@ -12,7 +12,7 @@ import {
   Star,
   WifiOff,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
+import type { CloudUser } from '../cloud';
 import type {
   AppSettings,
   CaseStudy,
@@ -278,18 +278,100 @@ export const DesignerProfileView: React.FC<ProfileViewProps> = ({
 };
 
 /* 2. Settings View (14_a66e01a4.png) + Cloud Sync + Tariff Base Rates Editor */
+const CloudCredentialsForm: React.FC<{
+  busy: boolean;
+  onSignIn: (email: string, password: string) => void;
+  onRegister: (email: string, password: string, displayName: string) => void;
+}> = ({ busy, onSignIn, onRegister }) => {
+  const [mode, setMode] = useState<'signin' | 'register'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy || !email.trim() || password.length < 8) return;
+    if (mode === 'signin') {
+      onSignIn(email.trim(), password);
+    } else {
+      onRegister(email.trim(), password, displayName.trim() || email.split('@')[0]);
+    }
+  };
+
+  const inputClass =
+    'w-full px-4 py-2.5 rounded-2xl bg-white dark:bg-[#232042] border border-slate-200/70 dark:border-violet-400/20 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-fuchsia-600';
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+        برای همگام‌سازی پروژه‌ها، کدهای پیگیری مشتریان و جدول تعرفه اصناف، با ایمیل و رمز عبور وارد شوید یا حساب بسازید.
+      </p>
+
+      {mode === 'register' && (
+        <input
+          type="text"
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          placeholder="نام نمایشی (اختیاری)"
+          className={inputClass}
+          autoComplete="name"
+        />
+      )}
+      <input
+        type="email"
+        required
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        placeholder="ایمیل"
+        className={`${inputClass} font-latin text-left`}
+        dir="ltr"
+        autoComplete="email"
+      />
+      <input
+        type="password"
+        required
+        minLength={8}
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="رمز عبور (حداقل ۸ کاراکتر)"
+        className={inputClass}
+        dir="ltr"
+        autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+      />
+
+      <button
+        type="submit"
+        disabled={busy || !email.trim() || password.length < 8}
+        className="w-full py-3 px-4 rounded-full bg-[#b80066] hover:bg-[#9f0058] disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <LogIn className="w-4 h-4" />
+        <span>{mode === 'signin' ? 'ورود به حساب ابری' : 'ساخت حساب و ورود'}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setMode(mode === 'signin' ? 'register' : 'signin')}
+        className="w-full text-center text-xs font-bold text-[#b80066] dark:text-fuchsia-400 cursor-pointer"
+      >
+        {mode === 'signin' ? 'حساب ندارید؟ ثبت‌نام کنید' : 'حساب دارید؟ وارد شوید'}
+      </button>
+    </form>
+  );
+};
+
 interface SettingsViewProps {
   theme: ThemeMode;
   settings: AppSettings;
   tariffConfig: TariffConfig;
-  cloudUser: User | null;
+  cloudUser: CloudUser | null;
   cloudSyncBusy: boolean;
   cloudSyncMessage: string | null;
   onToggleTheme: () => void;
   onToggleSetting: (key: keyof AppSettings) => void;
   onUpdateTariffBasePrice: (categoryId: TariffCategoryId, nextBaseToman: number) => void;
-  onSignInGoogle: () => void;
-  onSignOutGoogle: () => void;
+  onSignInCloud: (email: string, password: string) => void;
+  onRegisterCloud: (email: string, password: string, displayName: string) => void;
+  onSignOutCloud: () => void;
   onSyncNow: () => void;
   onBack: () => void;
   onOpenSystemStates: () => void;
@@ -305,8 +387,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToggleTheme,
   onToggleSetting,
   onUpdateTariffBasePrice,
-  onSignInGoogle,
-  onSignOutGoogle,
+  onSignInCloud,
+  onRegisterCloud,
+  onSignOutCloud,
   onSyncNow,
   onBack,
   onOpenSystemStates,
@@ -341,7 +424,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
     </section>
 
-    {/* Firebase Cloud Sync Card */}
+    {/* Cloud Sync Card */}
     <section className="bg-white/95 dark:bg-[#16142c] border border-slate-200/70 dark:border-violet-400/20 rounded-[28px] p-5 sm:p-6 card-elevated space-y-4">
       <div className="flex items-center gap-2.5">
         <Cloud className="w-5 h-5 text-[#b80066] dark:text-fuchsia-400" />
@@ -355,7 +438,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 p-3.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
-                متصل با حساب گوگل
+                اتصال ابری فعال
               </div>
               <div className="text-xs font-latin text-slate-700 dark:text-slate-200 truncate">
                 {cloudUser.email}
@@ -363,7 +446,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={onSignOutGoogle}
+              onClick={onSignOutCloud}
               className="px-3.5 py-2 rounded-full bg-white dark:bg-[#232042] text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -384,19 +467,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            برای همگام‌سازی پروژه‌ها، کدهای پیگیری مشتریان و جدول تعرفه اصناف بین موبایل و دسکتاپ وارد حساب گوگل شوید.
-          </p>
-          <button
-            type="button"
-            onClick={onSignInGoogle}
-            className="px-5 py-2.5 rounded-full bg-[#b80066] hover:bg-[#9f0058] text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shrink-0"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>ورود با گوگل</span>
-          </button>
-        </div>
+        <CloudCredentialsForm
+          busy={cloudSyncBusy}
+          onSignIn={onSignInCloud}
+          onRegister={onRegisterCloud}
+        />
       )}
 
       {cloudSyncMessage && (

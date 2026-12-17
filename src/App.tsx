@@ -4,7 +4,6 @@
  */
 
 import { lazy, Suspense, useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { ASSETS, INITIAL_APP_STATE } from './data/seedData';
 import type {
   AppSettings,
@@ -36,7 +35,8 @@ import { AppErrorBoundary, AppShell } from './components/CommonUI';
 import { DashboardView } from './components/DashboardView';
 import type { WizardPreset } from './components/UtilityViews';
 
-const importFirebase = () => import('./firebase');
+const importCloud = () => import('./cloud');
+type CloudUser = import('./cloud').CloudUser;
 
 const TaskBoardView = lazy(() =>
   import('./components/TaskBoardView').then((m) => ({ default: m.TaskBoardView }))
@@ -157,7 +157,7 @@ function StudioWorkspace() {
   const [history, setHistory] = useState<ScreenId[]>([]);
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>('همه');
   const [wizardPreset, setWizardPreset] = useState<WizardPreset | undefined>(undefined);
-  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
   const [cloudSyncMessage, setCloudSyncMessage] = useState<string | null>(null);
@@ -173,11 +173,11 @@ function StudioWorkspace() {
     document.documentElement.classList.toggle('dark', state.theme === 'dark');
   }, [state]);
 
-  // Subscribe to Firebase Auth & public studio config
+  // Subscribe to cloud auth & public studio config
   useEffect(() => {
     let cancelled = false;
     let unsub: (() => void) | undefined;
-    importFirebase()
+    importCloud()
       .then((fb) => {
         if (cancelled) return;
         unsub = fb.subscribeAuth((user) => {
@@ -206,7 +206,7 @@ function StudioWorkspace() {
           });
       })
       .catch(() => {
-        // Firebase module failed to load; keep local-only mode
+        // Cloud module failed to load; keep local-only mode
       });
 
     return () => {
@@ -221,7 +221,7 @@ function StudioWorkspace() {
     if (!authReady || !cloudUid) return;
     let cancelled = false;
     let unsub: (() => void) | undefined;
-    importFirebase()
+    importCloud()
       .then((fb) => {
         if (cancelled) return;
         unsub = fb.subscribeUserProjects(cloudUid, (cloudProjects) => {
@@ -239,7 +239,7 @@ function StudioWorkspace() {
         });
       })
       .catch(() => {
-        // Firebase module failed to load; keep local-only mode
+        // Cloud module failed to load; keep local-only mode
       });
 
     return () => {
@@ -419,22 +419,40 @@ function StudioWorkspace() {
     }));
   };
 
-  const handleSignInGoogle = async () => {
+  const handleSignInCloud = async (email: string, password: string) => {
     setCloudSyncBusy(true);
     setCloudSyncMessage(null);
     try {
-      const { signInWithGoogle } = await importFirebase();
-      const user = await signInWithGoogle();
+      const { signInWithCredentials } = await importCloud();
+      const user = await signInWithCredentials(email, password);
       setCloudSyncMessage(`خوش آمدید ${user.displayName || user.email}! همگام‌سازی ابری فعال شد.`);
-    } catch {
-      setCloudSyncMessage('ورود با گوگل لغو شد یا پنجره مسدود شده است.');
+    } catch (err) {
+      setCloudSyncMessage(
+        err instanceof Error ? err.message : 'ورود انجام نشد. دوباره تلاش کنید.'
+      );
     } finally {
       setCloudSyncBusy(false);
     }
   };
 
-  const handleSignOutGoogle = async () => {
-    const { signOutUser } = await importFirebase();
+  const handleRegisterCloud = async (email: string, password: string, displayName: string) => {
+    setCloudSyncBusy(true);
+    setCloudSyncMessage(null);
+    try {
+      const { registerWithCredentials } = await importCloud();
+      const user = await registerWithCredentials(email, password, displayName);
+      setCloudSyncMessage(`حساب شما ساخته شد؛ خوش آمدید ${user.displayName || user.email}!`);
+    } catch (err) {
+      setCloudSyncMessage(
+        err instanceof Error ? err.message : 'ساخت حساب انجام نشد. دوباره تلاش کنید.'
+      );
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleSignOutCloud = async () => {
+    const { signOutUser } = await importCloud();
     await signOutUser();
     setCloudSyncMessage('از حساب ابری خارج شدید.');
   };
@@ -443,7 +461,7 @@ function StudioWorkspace() {
     setCloudSyncBusy(true);
     setCloudSyncMessage(null);
     try {
-      const { syncStudioStateToCloud } = await importFirebase();
+      const { syncStudioStateToCloud } = await importCloud();
       const count = await syncStudioStateToCloud({
         projects: state.projects,
         tariffConfig: state.tariffConfig,
@@ -609,8 +627,9 @@ function StudioWorkspace() {
           onToggleTheme={toggleTheme}
           onToggleSetting={handleToggleSetting}
           onUpdateTariffBasePrice={handleUpdateTariffBasePrice}
-          onSignInGoogle={handleSignInGoogle}
-          onSignOutGoogle={handleSignOutGoogle}
+          onSignInCloud={handleSignInCloud}
+          onRegisterCloud={handleRegisterCloud}
+          onSignOutCloud={handleSignOutCloud}
           onSyncNow={handleSyncNow}
           onBack={() => goBack('profile')}
           onOpenSystemStates={() => navigate('system-states')}

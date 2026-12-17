@@ -21,7 +21,7 @@ import type {
   Project,
   ThemeMode,
 } from '../types/portfolio';
-import { lookupTrackedProjectInCloud } from '../firebase';
+import { lookupTrackedProjectInCloud } from '../cloud';
 import { toPersianDigits } from '../utils/portfolioLogic';
 import { Avatar, ShowcaseImage, SubScreenHeader, ThemeToggleButton } from './CommonUI';
 
